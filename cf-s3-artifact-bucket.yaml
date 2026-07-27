@@ -1,0 +1,78 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: S3 bucket with HTTPS only access, optional versioning, public access blocking, and SSE-KMS encryption
+
+Parameters:
+  BucketName:
+    Description: Name of the S3 bucket
+    Type: String
+
+  EnableVersioning:
+    Description: Enable S3 bucket versioning
+    Type: String
+    Default: "true"
+    AllowedValues:
+      - "true"
+      - "false"
+
+  KmsKeyArn:
+    Description: Optional KMS Key ARN. Leave blank to use the AWS managed S3 KMS key.
+    Type: String
+    Default: ""
+
+Conditions:
+  VersioningEnabled: !Equals [!Ref EnableVersioning, "true"]
+  UseCustomerKmsKey: !Not [!Equals [!Ref KmsKeyArn, ""]]
+
+Resources:
+  S3Bucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Ref BucketName
+
+      VersioningConfiguration: !If
+        - VersioningEnabled
+        - Status: Enabled
+        - !Ref AWS::NoValue
+
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+              KMSMasterKeyID: !If
+                - UseCustomerKmsKey
+                - !Ref KmsKeyArn
+                - alias/aws/s3
+            BucketKeyEnabled: true
+
+  S3BucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref S3Bucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !Sub "${S3Bucket.Arn}"
+              - !Sub "${S3Bucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+Outputs:
+  BucketName:
+    Description: S3 Bucket Name
+    Value: !Ref S3Bucket
+
+  BucketArn:
+    Description: S3 Bucket ARN
+    Value: !GetAtt S3Bucket.Arn
